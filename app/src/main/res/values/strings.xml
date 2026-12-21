@@ -1,0 +1,10 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">LivePixel</string>
+    <string name="wallpaper_label">LivePixel</string>
+    <string name="wallpaper_description">Video, GIF &amp; pixelfx animated live wallpaper with clickable pixel app icons</string>
+    <string name="lock_service_channel_name">Lock-Screen Mode</string>
+    <string name="lock_service_channel_desc">Keeps LivePixel ready to show clickable pixel icons when you wake your screen</string>
+    <string name="lock_service_notif_title">LivePixel Lock-Screen Mode active</string>
+    <string name="lock_service_notif_text">Tap pixel icons on wake to launch your apps</string>
+</resources>

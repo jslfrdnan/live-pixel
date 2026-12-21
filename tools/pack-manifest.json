@@ -1,0 +1,48 @@
+{
+  "pixelfxRoot": "../pixelfx",
+  "customFxRoot": "../fx",
+  "outputDir": "app/src/main/assets/pixelfx",
+  "maxAtlasDimension": 4096,
+  "backgrounds": [
+    {
+      "id": "scenes/fool-trio",
+      "label": "The Fool Trio",
+      "source": "custom",
+      "bg": "dark",
+      "fps": 15
+    }
+  ],
+  "ambient": [
+    {
+      "id": "weather/fireflies",
+      "label": "Fireflies",
+      "bg": "none",
+      "fps": 10
+    },
+    {
+      "id": "weather/snow",
+      "label": "Snowfall",
+      "bg": "none",
+      "fps": 10
+    },
+    {
+      "id": "weather/rain",
+      "label": "Pixel Rain",
+      "bg": "none",
+      "fps": 12
+    },
+    {
+      "id": "weather/cherry-blossoms",
+      "label": "Cherry Blossoms",
+      "bg": "none",
+      "fps": 10
+    }
+  ],
+  "icons": [],
+  "bursts": [
+    { "id": "pickups/collect-burst", "label": "Sparkle Burst", "bg": "none", "fps": 24 },
+    { "id": "ui/coin-collect", "label": "Coin Pop", "bg": "none", "fps": 20 },
+    { "id": "ui/confetti", "label": "Confetti", "bg": "none", "fps": 15 },
+    { "id": "ui/level-up", "label": "Level Up", "bg": "none", "fps": 15 }
+  ]
+}
