@@ -1,8 +1,16 @@
 package com.livepixel.app.ui.editor
 
+import android.graphics.BitmapFactory
 import android.opengl.GLSurfaceView
 import android.view.MotionEvent
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.slideInVertically
+import androidx.compose.animation.slideOutVertically
+import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -11,7 +19,9 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
@@ -23,7 +33,10 @@ import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.Delete
+import androidx.compose.material.icons.filled.KeyboardArrowDown
+import androidx.compose.material.icons.filled.KeyboardArrowUp
 import androidx.compose.material.icons.filled.Movie
+import androidx.compose.material.icons.filled.OpenWith
 import androidx.compose.material.icons.filled.TouchApp
 import androidx.compose.material3.Button
 import androidx.compose.material3.FilterChip
@@ -40,6 +53,7 @@ import androidx.compose.material3.TabRow
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
@@ -48,21 +62,31 @@ import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.geometry.CornerRadius
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.PathEffect
+import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.viewinterop.AndroidView
 import com.livepixel.app.LivePixelApp
+import com.livepixel.app.data.IconSourceKind
 import com.livepixel.app.data.LivePixelPreset
 import com.livepixel.app.data.MediaKind
 import com.livepixel.app.data.PixelIconBinding
 import com.livepixel.app.data.ShortcutAction
 import com.livepixel.app.data.ShortcutActionType
+import com.livepixel.app.interactive.IconPlacementHelper
 import com.livepixel.app.interactive.PixelIconController
 import com.livepixel.app.pixelfx.CatalogEntry
 import com.livepixel.app.pixelfx.InstalledAppInfo
 import com.livepixel.app.render.LivePixelRenderer
+import java.io.File
+import kotlin.math.hypot
+import kotlin.math.roundToInt
 
 @Composable
 fun StudioEditorScreen(
@@ -83,11 +107,72 @@ fun StudioEditorScreen(
     var glView by remember { mutableStateOf<GLSurfaceView?>(null) }
 
     var activeTab by remember { mutableIntStateOf(0) }
+    var isDockExpanded by remember { mutableStateOf(true) }
     var selectedIconId by remember { mutableStateOf(preset.icons.firstOrNull()?.id) }
     var draggingIconId by remember { mutableStateOf<String?>(null) }
+    var snappedCenterX by remember { mutableStateOf(false) }
+    var snappedCenterY by remember { mutableStateOf(false) }
+    var knownIconIds by remember(preset.id) { mutableStateOf(preset.icons.map { it.id }.toSet()) }
     var showIconPicker by remember { mutableStateOf(false) }
     var showActionPickerForIconId by remember { mutableStateOf<String?>(null) }
     val latestOnPresetChanged by rememberUpdatedState(onPresetChanged)
+    val latestIsDockExpanded by rememberUpdatedState(isDockExpanded)
+    val isDragging = draggingIconId != null
+
+    val iconIds = preset.icons.map { it.id }
+    LaunchedEffect(iconIds) {
+        val addedId = iconIds.lastOrNull { it !in knownIconIds }
+        knownIconIds = iconIds.toSet()
+        if (addedId != null) {
+            selectedIconId = addedId
+            isDockExpanded = false
+        } else if (selectedIconId != null && selectedIconId !in knownIconIds) {
+            selectedIconId = iconIds.firstOrNull()
+        }
+    }
+
+    val selectedIcon = preset.icons.firstOrNull { it.id == selectedIconId }
+    val selectedSpriteAspect = remember(
+        preset.id,
+        selectedIcon?.id,
+        selectedIcon?.sourceKind,
+        selectedIcon?.spriteRef,
+    ) {
+        selectedIcon?.let { icon ->
+            when (icon.sourceKind) {
+                IconSourceKind.PIXELFX_SPRITE -> {
+                    val entry = app.catalog.findById(icon.spriteRef, role = "icons")
+                    if (entry != null && entry.frameWidth > 0) {
+                        entry.frameHeight.toFloat() / entry.frameWidth.toFloat()
+                    } else {
+                        1f
+                    }
+                }
+                IconSourceKind.PIXELATED_APP_ICON,
+                IconSourceKind.CUSTOM_IMAGE -> {
+                    val presetDir = app.repository.presetDirectory(preset.id)
+                    val direct = File(icon.spriteRef)
+                    val file = when {
+                        direct.isAbsolute && direct.exists() -> direct
+                        File(presetDir, icon.spriteRef).exists() -> File(presetDir, icon.spriteRef)
+                        File(context.filesDir, icon.spriteRef).exists() -> File(context.filesDir, icon.spriteRef)
+                        else -> null
+                    }
+                    if (file != null) {
+                        val opts = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+                        BitmapFactory.decodeFile(file.absolutePath, opts)
+                        if (opts.outWidth > 0 && opts.outHeight > 0) {
+                            opts.outHeight.toFloat() / opts.outWidth.toFloat()
+                        } else {
+                            1f
+                        }
+                    } else {
+                        1f
+                    }
+                }
+            }
+        } ?: 1f
+    }
 
     DisposableEffect(Unit) {
         onDispose {
@@ -115,10 +200,18 @@ fun StudioEditorScreen(
                     setRenderer(r)
                     renderMode = GLSurfaceView.RENDERMODE_CONTINUOUSLY
 
+                    var downX = 0f
+                    var downY = 0f
+                    var downHitIcon = false
+                    var maxMoveDist = 0f
+
                     setOnTouchListener { view, event ->
                         val current = r.getCurrentPreset()
                         when (event.actionMasked) {
                             MotionEvent.ACTION_DOWN -> {
+                                downX = event.x
+                                downY = event.y
+                                maxMoveDist = 0f
                                 val hit = iconController.hitTest(
                                     event.x,
                                     event.y,
@@ -126,29 +219,59 @@ fun StudioEditorScreen(
                                     r.viewportHeight,
                                     current.icons,
                                 )
+                                downHitIcon = hit != null
                                 if (hit != null) {
                                     selectedIconId = hit.id
                                     draggingIconId = hit.id
+                                    val snapState = IconPlacementHelper.clampAndSnap(hit.normX, hit.normY)
+                                    snappedCenterX = snapState.snappedCenterX
+                                    snappedCenterY = snapState.snappedCenterY
                                     iconController.triggerTapVisual(hit)
                                     view.parent?.requestDisallowInterceptTouchEvent(true)
                                 }
                             }
 
                             MotionEvent.ACTION_MOVE -> {
+                                val dist = hypot((event.x - downX).toDouble(), (event.y - downY).toDouble()).toFloat()
+                                if (dist > maxMoveDist) maxMoveDist = dist
                                 val dragId = draggingIconId
                                 if (dragId != null && r.viewportWidth > 0 && r.viewportHeight > 0) {
-                                    val nx = (event.x / r.viewportWidth.toFloat()).coerceIn(0.08f, 0.92f)
-                                    val ny = (event.y / r.viewportHeight.toFloat()).coerceIn(0.10f, 0.88f)
+                                    val rawX = event.x / r.viewportWidth.toFloat()
+                                    val rawY = event.y / r.viewportHeight.toFloat()
+                                    val placed = IconPlacementHelper.clampAndSnap(rawX, rawY)
+                                    snappedCenterX = placed.snappedCenterX
+                                    snappedCenterY = placed.snappedCenterY
                                     val updatedIcons = current.icons.map { icon ->
-                                        if (icon.id == dragId) icon.copy(normX = nx, normY = ny) else icon
+                                        if (icon.id == dragId) {
+                                            icon.copy(normX = placed.normX, normY = placed.normY)
+                                        } else {
+                                            icon
+                                        }
                                     }
-                                    latestOnPresetChanged(current.copy(icons = updatedIcons))
+                                    val updatedPreset = current.copy(icons = updatedIcons)
+                                    r.updatePreset(updatedPreset, powerSaverThrottle = false)
+                                    latestOnPresetChanged(updatedPreset)
                                 }
                             }
 
-                            MotionEvent.ACTION_UP,
+                            MotionEvent.ACTION_UP -> {
+                                val dist = hypot((event.x - downX).toDouble(), (event.y - downY).toDouble()).toFloat()
+                                if (dist > maxMoveDist) maxMoveDist = dist
+                                if (!downHitIcon && maxMoveDist < 24f && latestIsDockExpanded) {
+                                    isDockExpanded = false
+                                }
+                                draggingIconId = null
+                                snappedCenterX = false
+                                snappedCenterY = false
+                                downHitIcon = false
+                                view.parent?.requestDisallowInterceptTouchEvent(false)
+                            }
+
                             MotionEvent.ACTION_CANCEL -> {
                                 draggingIconId = null
+                                snappedCenterX = false
+                                snappedCenterY = false
+                                downHitIcon = false
                                 view.parent?.requestDisallowInterceptTouchEvent(false)
                             }
                         }
@@ -164,84 +287,259 @@ fun StudioEditorScreen(
             },
         )
 
-        // Top Studio Header Bar
-        Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .align(Alignment.TopCenter)
-                .background(Color.Black.copy(alpha = 0.45f))
-                .padding(horizontal = 12.dp, vertical = 32.dp),
-            horizontalArrangement = Arrangement.SpaceBetween,
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            IconButton(onClick = onSaveAndClose) {
-                Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "Back", tint = Color.White)
-            }
-            Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                Text(
-                    text = preset.name,
-                    color = Color.White,
-                    fontWeight = FontWeight.Bold,
+        // Non-interactive alignment guides & selection frame overlay (no touch/pointer modifiers)
+        Canvas(modifier = Modifier.fillMaxSize()) {
+            val snapAccent = Color(0xFF7DD3FC)
+            if (isDragging) {
+                val centerX = size.width * 0.5f
+                val centerY = size.height * 0.5f
+                val guideDash = PathEffect.dashPathEffect(floatArrayOf(12f, 10f))
+                drawLine(
+                    color = if (snappedCenterX) snapAccent else Color.White.copy(alpha = 0.22f),
+                    start = Offset(centerX, 0f),
+                    end = Offset(centerX, size.height),
+                    strokeWidth = if (snappedCenterX) 2.dp.toPx() else 1.dp.toPx(),
+                    pathEffect = if (snappedCenterX) null else guideDash,
                 )
-                Text(
-                    text = "Drag pixel icons directly on preview",
-                    style = MaterialTheme.typography.labelSmall,
-                    color = Color.White.copy(alpha = 0.72f),
+                drawLine(
+                    color = if (snappedCenterY) snapAccent else Color.White.copy(alpha = 0.22f),
+                    start = Offset(0f, centerY),
+                    end = Offset(size.width, centerY),
+                    strokeWidth = if (snappedCenterY) 2.dp.toPx() else 1.dp.toPx(),
+                    pathEffect = if (snappedCenterY) null else guideDash,
                 )
             }
-            IconButton(onClick = onSaveAndClose) {
-                Icon(Icons.Default.Check, contentDescription = "Done", tint = MaterialTheme.colorScheme.primary)
+
+            if (selectedIcon != null) {
+                val cx = selectedIcon.normX * size.width
+                val cy = selectedIcon.normY * size.height
+                val halfW = selectedIcon.sizeFraction * size.width * 0.5f
+                val halfH = halfW * selectedSpriteAspect
+                val pad = 6.dp.toPx()
+                val frameColor = when {
+                    isDragging && (snappedCenterX || snappedCenterY) -> snapAccent
+                    isDragging -> Color.White.copy(alpha = 0.90f)
+                    else -> Color.White.copy(alpha = 0.55f)
+                }
+                drawRoundRect(
+                    color = frameColor,
+                    topLeft = Offset(cx - halfW - pad, cy - halfH - pad),
+                    size = Size((halfW + pad) * 2f, (halfH + pad) * 2f),
+                    cornerRadius = CornerRadius(10.dp.toPx(), 10.dp.toPx()),
+                    style = Stroke(
+                        width = if (isDragging) 2.dp.toPx() else 1.5.dp.toPx(),
+                        pathEffect = if (isDragging) null else PathEffect.dashPathEffect(floatArrayOf(10f, 8f)),
+                    ),
+                )
             }
         }
 
-        // Bottom Studio Control Dock
-        Surface(
-            color = MaterialTheme.colorScheme.surface.copy(alpha = 0.94f),
-            contentColor = MaterialTheme.colorScheme.onSurface,
-            shape = RoundedCornerShape(topStart = 20.dp, topEnd = 20.dp),
+        // Non-interactive floating coordinate pill while dragging
+        val draggingIcon = preset.icons.firstOrNull { it.id == draggingIconId }
+        AnimatedVisibility(
+            visible = isDragging && draggingIcon != null,
+            enter = fadeIn(),
+            exit = fadeOut(),
+            modifier = Modifier
+                .align(Alignment.TopCenter)
+                .statusBarsPadding()
+                .padding(top = 12.dp),
+        ) {
+            val icon = draggingIcon ?: return@AnimatedVisibility
+            val xPct = (icon.normX * 100f).roundToInt()
+            val yPct = (icon.normY * 100f).roundToInt()
+            val snapped = snappedCenterX || snappedCenterY
+            val coordText = buildString {
+                append("X $xPct% • Y $yPct%")
+                if (snapped) append(" • CENTER")
+            }
+            Surface(
+                color = Color.Black.copy(alpha = 0.72f),
+                contentColor = if (snapped) Color(0xFF7DD3FC) else Color.White,
+                shape = RoundedCornerShape(999.dp),
+            ) {
+                Text(
+                    text = coordText,
+                    style = MaterialTheme.typography.labelMedium,
+                    fontWeight = FontWeight.SemiBold,
+                    modifier = Modifier.padding(horizontal = 14.dp, vertical = 6.dp),
+                )
+            }
+        }
+
+        // Top Studio Header Bar (auto-hides while dragging)
+        AnimatedVisibility(
+            visible = !isDragging,
+            enter = fadeIn() + slideInVertically { -it },
+            exit = fadeOut() + slideOutVertically { -it },
+            modifier = Modifier
+                .fillMaxWidth()
+                .align(Alignment.TopCenter),
+        ) {
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .background(Color.Black.copy(alpha = 0.45f))
+                    .statusBarsPadding()
+                    .padding(horizontal = 12.dp, vertical = 8.dp),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                IconButton(onClick = onSaveAndClose) {
+                    Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "Back", tint = Color.White)
+                }
+                Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                    Text(
+                        text = preset.name,
+                        color = Color.White,
+                        fontWeight = FontWeight.Bold,
+                    )
+                    Text(
+                        text = if (isDockExpanded) {
+                            "Drag icons on preview • Tap preview to hide menu"
+                        } else {
+                            "Drag pixel icons anywhere on screen"
+                        },
+                        style = MaterialTheme.typography.labelSmall,
+                        color = Color.White.copy(alpha = 0.72f),
+                    )
+                }
+                IconButton(onClick = onSaveAndClose) {
+                    Icon(Icons.Default.Check, contentDescription = "Done", tint = MaterialTheme.colorScheme.primary)
+                }
+            }
+        }
+
+        // Collapsible Bottom Studio Control Dock (auto-hides while dragging)
+        AnimatedVisibility(
+            visible = isDockExpanded && !isDragging,
+            enter = fadeIn() + slideInVertically { it },
+            exit = fadeOut() + slideOutVertically { it },
             modifier = Modifier
                 .fillMaxWidth()
                 .align(Alignment.BottomCenter),
         ) {
-            Column(modifier = Modifier.fillMaxWidth()) {
-                TabRow(selectedTabIndex = activeTab) {
-                    Tab(selected = activeTab == 0, onClick = { activeTab = 0 }, text = { Text("Media") })
-                    Tab(selected = activeTab == 1, onClick = { activeTab = 1 }, text = { Text("Ambient") })
-                    Tab(selected = activeTab == 2, onClick = { activeTab = 2 }, text = { Text("Icons (${preset.icons.size})") })
-                }
-
+            Surface(
+                color = MaterialTheme.colorScheme.surface.copy(alpha = 0.94f),
+                contentColor = MaterialTheme.colorScheme.onSurface,
+                shape = RoundedCornerShape(topStart = 20.dp, topEnd = 20.dp),
+                modifier = Modifier.fillMaxWidth(),
+            ) {
                 Column(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .height(275.dp)
-                        .verticalScroll(rememberScrollState())
-                        .padding(horizontal = 16.dp, vertical = 12.dp),
-                    verticalArrangement = Arrangement.spacedBy(10.dp),
+                        .navigationBarsPadding(),
                 ) {
-                    when (activeTab) {
-                        0 -> MediaControlsTab(
-                            preset = preset,
-                            pixelfxBackgrounds = catalog.backgrounds,
-                            onPresetChanged = onPresetChanged,
-                            onImportVideoOrGif = onImportVideoOrGif,
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clickable { isDockExpanded = false }
+                            .padding(horizontal = 16.dp, vertical = 8.dp),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Spacer(modifier = Modifier.width(48.dp))
+                        Box(
+                            modifier = Modifier
+                                .width(36.dp)
+                                .height(4.dp)
+                                .background(
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.4f),
+                                    shape = RoundedCornerShape(999.dp),
+                                ),
                         )
-
-                        1 -> AmbientControlsTab(
-                            preset = preset,
-                            pixelfxAmbients = catalog.ambient,
-                            onPresetChanged = onPresetChanged,
-                        )
-
-                        2 -> IconsControlsTab(
-                            preset = preset,
-                            selectedIconId = selectedIconId,
-                            bursts = catalog.bursts,
-                            onSelectIcon = { selectedIconId = it },
-                            onAddIconClick = { showIconPicker = true },
-                            onEditActionClick = { showActionPickerForIconId = it },
-                            onPresetChanged = onPresetChanged,
-                        )
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(2.dp),
+                        ) {
+                            Text(
+                                text = "Hide",
+                                style = MaterialTheme.typography.labelMedium,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            )
+                            Icon(
+                                imageVector = Icons.Default.KeyboardArrowDown,
+                                contentDescription = "Hide controls",
+                                tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                            )
+                        }
                     }
+
+                    TabRow(selectedTabIndex = activeTab) {
+                        Tab(selected = activeTab == 0, onClick = { activeTab = 0 }, text = { Text("Media") })
+                        Tab(selected = activeTab == 1, onClick = { activeTab = 1 }, text = { Text("Ambient") })
+                        Tab(selected = activeTab == 2, onClick = { activeTab = 2 }, text = { Text("Icons (${preset.icons.size})") })
+                    }
+
+                    Column(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .height(275.dp)
+                            .verticalScroll(rememberScrollState())
+                            .padding(horizontal = 16.dp, vertical = 12.dp),
+                        verticalArrangement = Arrangement.spacedBy(10.dp),
+                    ) {
+                        when (activeTab) {
+                            0 -> MediaControlsTab(
+                                preset = preset,
+                                pixelfxBackgrounds = catalog.backgrounds,
+                                onPresetChanged = onPresetChanged,
+                                onImportVideoOrGif = onImportVideoOrGif,
+                            )
+
+                            1 -> AmbientControlsTab(
+                                preset = preset,
+                                pixelfxAmbients = catalog.ambient,
+                                onPresetChanged = onPresetChanged,
+                            )
+
+                            2 -> IconsControlsTab(
+                                preset = preset,
+                                selectedIconId = selectedIconId,
+                                bursts = catalog.bursts,
+                                onSelectIcon = { selectedIconId = it },
+                                onAddIconClick = { showIconPicker = true },
+                                onPlaceOnScreenClick = { isDockExpanded = false },
+                                onEditActionClick = { showActionPickerForIconId = it },
+                                onPresetChanged = onPresetChanged,
+                            )
+                        }
+                    }
+                }
+            }
+        }
+
+        // Compact floating "Controls" pill when dock is collapsed and not dragging
+        AnimatedVisibility(
+            visible = !isDockExpanded && !isDragging,
+            enter = fadeIn() + slideInVertically { it },
+            exit = fadeOut() + slideOutVertically { it },
+            modifier = Modifier
+                .align(Alignment.BottomEnd)
+                .navigationBarsPadding()
+                .padding(16.dp),
+        ) {
+            Surface(
+                onClick = { isDockExpanded = true },
+                color = MaterialTheme.colorScheme.surface.copy(alpha = 0.92f),
+                contentColor = MaterialTheme.colorScheme.onSurface,
+                shape = RoundedCornerShape(999.dp),
+                shadowElevation = 6.dp,
+            ) {
+                Row(
+                    modifier = Modifier.padding(horizontal = 14.dp, vertical = 10.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                ) {
+                    Icon(
+                        imageVector = Icons.Default.KeyboardArrowUp,
+                        contentDescription = "Show controls",
+                    )
+                    Text(
+                        text = "Controls",
+                        style = MaterialTheme.typography.labelLarge,
+                        fontWeight = FontWeight.SemiBold,
+                    )
                 }
             }
         }
@@ -439,6 +737,7 @@ private fun IconsControlsTab(
     bursts: List<CatalogEntry>,
     onSelectIcon: (String) -> Unit,
     onAddIconClick: () -> Unit,
+    onPlaceOnScreenClick: () -> Unit,
     onEditActionClick: (String) -> Unit,
     onPresetChanged: (LivePixelPreset) -> Unit,
 ) {
@@ -497,6 +796,35 @@ private fun IconsControlsTab(
         ) {
             Icon(Icons.Default.Delete, contentDescription = "Remove icon", tint = MaterialTheme.colorScheme.error)
         }
+    }
+
+    OutlinedButton(
+        onClick = onPlaceOnScreenClick,
+        modifier = Modifier.fillMaxWidth(),
+    ) {
+        Icon(Icons.Default.OpenWith, contentDescription = null)
+        Spacer(modifier = Modifier.width(6.dp))
+        Text("Place on Screen")
+    }
+
+    LabeledSlider(
+        label = "Position X",
+        value = selected.normX,
+        range = IconPlacementHelper.MIN_NORM_X..IconPlacementHelper.MAX_NORM_X,
+        valueLabel = "${(selected.normX * 100f).roundToInt()}%",
+    ) { nx ->
+        val updated = preset.icons.map { if (it.id == selected.id) it.copy(normX = nx) else it }
+        onPresetChanged(preset.copy(icons = updated))
+    }
+
+    LabeledSlider(
+        label = "Position Y",
+        value = selected.normY,
+        range = IconPlacementHelper.MIN_NORM_Y..IconPlacementHelper.MAX_NORM_Y,
+        valueLabel = "${(selected.normY * 100f).roundToInt()}%",
+    ) { ny ->
+        val updated = preset.icons.map { if (it.id == selected.id) it.copy(normY = ny) else it }
+        onPresetChanged(preset.copy(icons = updated))
     }
 
     LabeledSlider("Icon Size", selected.sizeFraction, 0.08f..0.28f, "${(selected.sizeFraction * 100).toInt()}%") { size ->

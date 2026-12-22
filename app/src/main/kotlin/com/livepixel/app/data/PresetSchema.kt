@@ -75,7 +75,7 @@ data class PixelIconBinding(
     val tapBurstId: String = "pickups/collect-burst",
     /** Normalized screen center position [0.05 .. 0.95] */
     val normX: Float = 0.5f,
-    val normY: Float = 0.78f,
+    val normY: Float = 0.45f,
     /** Icon width as a fraction of viewport width [0.08 .. 0.30] */
     val sizeFraction: Float = 0.16f,
     val opacity: Float = 1.0f,

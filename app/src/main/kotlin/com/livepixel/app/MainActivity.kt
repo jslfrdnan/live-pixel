@@ -26,6 +26,7 @@ import com.livepixel.app.data.MediaKind
 import com.livepixel.app.data.PixelIconBinding
 import com.livepixel.app.data.ShortcutAction
 import com.livepixel.app.data.ShortcutActionType
+import com.livepixel.app.interactive.IconPlacementHelper
 import com.livepixel.app.lockscreen.ScreenWakeMonitorService
 import com.livepixel.app.pixelfx.AppIconPixelator
 import com.livepixel.app.service.LivePixelWallpaperService
@@ -100,15 +101,17 @@ class MainActivity : ComponentActivity() {
                         val copied = app.repository.copyUriToPresetDir(current.id, uri, prefix = "icon")
                         if (copied != null) {
                             val (filename, _) = copied
+                            val latest = editingPreset?.takeIf { it.id == current.id } ?: current
+                            val (spawnX, spawnY) = IconPlacementHelper.nextSpawnPosition(latest.icons)
                             val icon = PixelIconBinding(
                                 label = "Custom",
                                 sourceKind = IconSourceKind.CUSTOM_IMAGE,
                                 spriteRef = filename,
-                                normX = 0.5f,
-                                normY = 0.72f,
+                                normX = spawnX,
+                                normY = spawnY,
                                 action = ShortcutAction(ShortcutActionType.OPEN_CAMERA, displayLabel = "Camera"),
                             )
-                            val next = current.copy(icons = current.icons + icon)
+                            val next = latest.copy(icons = latest.icons + icon)
                             editingPreset = next
                             app.repository.savePreset(next)
                         }
@@ -212,12 +215,13 @@ class MainActivity : ComponentActivity() {
                             mediaPicker.launch(arrayOf("video/*", "image/gif"))
                         },
                         onAddPixelFxIcon = { entry ->
+                            val (spawnX, spawnY) = IconPlacementHelper.nextSpawnPosition(activeEdit.icons)
                             val newIcon = PixelIconBinding(
                                 label = entry.label,
                                 sourceKind = IconSourceKind.PIXELFX_SPRITE,
                                 spriteRef = entry.id,
-                                normX = 0.5f,
-                                normY = 0.72f,
+                                normX = spawnX,
+                                normY = spawnY,
                                 action = ShortcutAction(ShortcutActionType.OPEN_CAMERA, displayLabel = "Camera"),
                             )
                             val updated = activeEdit.copy(icons = activeEdit.icons + newIcon)
@@ -232,19 +236,21 @@ class MainActivity : ComponentActivity() {
                                     AppIconPixelator.exportPixelatedAppIcon(this@MainActivity, appInfo.packageName, dest)
                                 }
                                 if (created != null) {
+                                    val latest = editingPreset?.takeIf { it.id == activeEdit.id } ?: activeEdit
+                                    val (spawnX, spawnY) = IconPlacementHelper.nextSpawnPosition(latest.icons)
                                     val newIcon = PixelIconBinding(
                                         label = appInfo.label,
                                         sourceKind = IconSourceKind.PIXELATED_APP_ICON,
                                         spriteRef = fileName,
-                                        normX = 0.5f,
-                                        normY = 0.72f,
+                                        normX = spawnX,
+                                        normY = spawnY,
                                         action = ShortcutAction(
                                             type = ShortcutActionType.LAUNCH_APP,
                                             packageName = appInfo.packageName,
                                             displayLabel = appInfo.label,
                                         ),
                                     )
-                                    val updated = activeEdit.copy(icons = activeEdit.icons + newIcon)
+                                    val updated = latest.copy(icons = latest.icons + newIcon)
                                     editingPreset = updated
                                     app.repository.savePreset(updated)
                                 }
