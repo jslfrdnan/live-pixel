@@ -323,13 +323,13 @@ class MainActivity : ComponentActivity() {
                             }
                         },
                         onImportCustomSprite = {
-                            spritePicker.launch(arrayOf("image/png", "image/webp", "image/jpeg", "image/gif"))
+                            spritePicker.launch(arrayOf("image/*"))
                         },
                         onPickSheetPng = {
                             sheetPngPicker.launch(arrayOf("image/png"))
                         },
                         onPickSheetJson = {
-                            sheetJsonPicker.launch(arrayOf("application/json", "text/plain", "application/octet-stream"))
+                            sheetJsonPicker.launch(arrayOf("application/json", "text/plain", "application/octet-stream", "*/*"))
                         },
                         onConfirmSheetPair = {
                             val pngUri = pendingSheetPngUri
@@ -348,7 +348,7 @@ class MainActivity : ComponentActivity() {
                         },
                         onImportSpriteZip = {
                             sheetZipPicker.launch(
-                                arrayOf("application/zip", "application/x-zip-compressed", "application/octet-stream")
+                                arrayOf("application/zip", "application/x-zip-compressed", "application/octet-stream", "*/*")
                             )
                         },
                         onDismissIconPicker = {
