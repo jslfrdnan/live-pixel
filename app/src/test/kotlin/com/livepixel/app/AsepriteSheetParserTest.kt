@@ -59,4 +59,42 @@ class AsepriteSheetParserTest {
         assertEquals(1, sheet.frameIndexAt(60L))
         assertEquals(-1, sheet.frameIndexAt(100L))
     }
+
+    @Test
+    fun parsesAsepriteDesktopHashObjectFramesFormat() {
+        val sample = """
+            {
+              "frames": {
+                "hero 0.aseprite": { "frame": { "x": 0, "y": 0, "w": 64, "h": 80 }, "duration": 80 },
+                "hero 1.aseprite": { "frame": { "x": 64, "y": 0, "w": 64, "h": 80 }, "duration": 120 }
+              },
+              "meta": {
+                "image": "hero.png",
+                "size": { "w": 128, "h": 80 }
+              }
+            }
+        """.trimIndent()
+
+        val sheet = AsepriteSheetParser.parse(sample, fallbackId = "hero")
+        assertEquals("hero", sheet.id)
+        assertEquals(2, sheet.frames.size)
+        assertEquals(64, sheet.frameWidth)
+        assertEquals(80, sheet.frameHeight)
+        assertEquals(0.0f, sheet.frames[0].u, 0.0001f)
+        assertEquals(0.5f, sheet.frames[1].u, 0.0001f)
+        assertEquals(200, sheet.totalDurationMs)
+        assertEquals(0, sheet.frameIndexAt(50L))
+        assertEquals(1, sheet.frameIndexAt(100L))
+    }
+
+    @Test(expected = IllegalArgumentException::class)
+    fun rejectsEmptyFramesArray() {
+        val sample = """
+            {
+              "frames": [],
+              "meta": { "size": { "w": 64, "h": 64 } }
+            }
+        """.trimIndent()
+        AsepriteSheetParser.parse(sample)
+    }
 }

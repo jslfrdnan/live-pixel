@@ -1,8 +1,10 @@
 package com.livepixel.app.pixelfx
 
-import kotlinx.serialization.SerialName
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.JsonArray
+import kotlinx.serialization.json.JsonElement
+import kotlinx.serialization.json.JsonObject
 
 @Serializable
 data class AsepriteRect(
@@ -44,9 +46,14 @@ data class AsepriteMeta(
     val pixelfx: PixelFxMeta? = null,
 )
 
+/**
+ * Supports both Aseprite JSON `frames` shapes:
+ * - Array format (pixelfx / scripts/render.mjs)
+ * - Hash/Object format (Aseprite Desktop default export)
+ */
 @Serializable
-data class AsepriteSheetJson(
-    val frames: List<AsepriteFrameEntry>,
+data class AsepriteRawSheetJson(
+    val frames: JsonElement,
     val meta: AsepriteMeta,
 )
 
@@ -71,6 +78,7 @@ data class ParsedSpriteSheet(
     val loop: Boolean,
     val totalDurationMs: Int,
     val frames: List<NormalizedFrame>,
+    val name: String = "",
 ) {
     /**
      * Resolves the frame index for an elapsed time in milliseconds.
@@ -103,11 +111,32 @@ object AsepriteSheetParser {
     }
 
     fun parse(rawJson: String, fallbackId: String = "custom"): ParsedSpriteSheet {
-        val doc = json.decodeFromString(AsepriteSheetJson.serializer(), rawJson)
-        val aw = doc.meta.size.w.coerceAtLeast(1).toFloat()
-        val ah = doc.meta.size.h.coerceAtLeast(1).toFloat()
+        val doc = json.decodeFromString(AsepriteRawSheetJson.serializer(), rawJson)
+        val metaW = doc.meta.size.w
+        val metaH = doc.meta.size.h
+        require(metaW > 0 && metaH > 0) { "Sprite sheet meta.size must be positive (got ${metaW}x${metaH})" }
 
-        val normalized = doc.frames.map { entry ->
+        val entries: List<AsepriteFrameEntry> = when (val framesEl = doc.frames) {
+            is JsonArray -> framesEl.map { elem ->
+                json.decodeFromJsonElement(AsepriteFrameEntry.serializer(), elem)
+            }
+            is JsonObject -> framesEl.entries.map { (key, elem) ->
+                val entry = json.decodeFromJsonElement(AsepriteFrameEntry.serializer(), elem)
+                if (entry.filename.isBlank()) entry.copy(filename = key) else entry
+            }
+            else -> throw IllegalArgumentException("Sprite sheet 'frames' must be a JSON array or object")
+        }
+
+        require(entries.isNotEmpty()) { "Sprite sheet contains no frames" }
+        for ((index, entry) in entries.withIndex()) {
+            require(entry.frame.w > 0 && entry.frame.h > 0) {
+                "Frame $index has invalid dimensions ${entry.frame.w}x${entry.frame.h}"
+            }
+        }
+
+        val aw = metaW.toFloat()
+        val ah = metaH.toFloat()
+        val normalized = entries.map { entry ->
             NormalizedFrame(
                 u = entry.frame.x / aw,
                 v = entry.frame.y / ah,
@@ -117,22 +146,24 @@ object AsepriteSheetParser {
             )
         }
 
-        val firstFrame = doc.frames.firstOrNull()?.frame
+        val firstFrame = entries.first().frame
         val pfx = doc.meta.pixelfx
-        val frameW = pfx?.frameSize?.getOrNull(0) ?: firstFrame?.w ?: doc.meta.size.w
-        val frameH = pfx?.frameSize?.getOrNull(1) ?: firstFrame?.h ?: doc.meta.size.h
+        val frameW = (pfx?.frameSize?.getOrNull(0) ?: firstFrame.w).coerceAtLeast(1)
+        val frameH = (pfx?.frameSize?.getOrNull(1) ?: firstFrame.h).coerceAtLeast(1)
         val totalMs = normalized.sumOf { it.durationMs }.coerceAtLeast(16)
+        val computedFps = pfx?.fps ?: ((entries.size * 1000f) / totalMs).toInt().coerceIn(1, 60)
 
         return ParsedSpriteSheet(
             id = pfx?.id?.ifBlank { fallbackId } ?: fallbackId,
-            atlasWidth = doc.meta.size.w,
-            atlasHeight = doc.meta.size.h,
+            atlasWidth = metaW,
+            atlasHeight = metaH,
             frameWidth = frameW,
             frameHeight = frameH,
-            fps = pfx?.fps ?: 15,
+            fps = computedFps,
             loop = pfx?.loop ?: true,
             totalDurationMs = totalMs,
             frames = normalized,
+            name = pfx?.name.orEmpty(),
         )
     }
 }

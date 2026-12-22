@@ -5,6 +5,7 @@ import android.app.WallpaperManager
 import android.content.ComponentName
 import android.content.Intent
 import android.content.pm.PackageManager
+import android.net.Uri
 import android.os.Build
 import android.os.Bundle
 import android.widget.Toast
@@ -29,6 +30,9 @@ import com.livepixel.app.data.ShortcutActionType
 import com.livepixel.app.interactive.IconPlacementHelper
 import com.livepixel.app.lockscreen.ScreenWakeMonitorService
 import com.livepixel.app.pixelfx.AppIconPixelator
+import com.livepixel.app.pixelfx.CustomIconImportResult
+import com.livepixel.app.pixelfx.CustomIconImporter
+import com.livepixel.app.pixelfx.ImportedCustomIcon
 import com.livepixel.app.service.LivePixelWallpaperService
 import com.livepixel.app.ui.editor.StudioEditorScreen
 import com.livepixel.app.ui.gallery.GalleryScreen
@@ -91,22 +95,30 @@ class MainActivity : ComponentActivity() {
                     }
                 }
 
-                // Pick custom PNG sprite for clickable icon
-                val spritePicker = rememberLauncherForActivityResult(
-                    contract = ActivityResultContracts.OpenDocument(),
-                ) { uri ->
-                    val current = editingPreset ?: return@rememberLauncherForActivityResult
-                    if (uri == null) return@rememberLauncherForActivityResult
-                    scope.launch {
-                        val copied = app.repository.copyUriToPresetDir(current.id, uri, prefix = "icon")
-                        if (copied != null) {
-                            val (filename, _) = copied
+                // Custom animated/static icon import helpers & pending 2-step PNG+JSON state
+                val customIconImporter = remember { CustomIconImporter(this@MainActivity) }
+                var pendingSheetPngUri by remember { mutableStateOf<Uri?>(null) }
+                var pendingSheetPngName by remember { mutableStateOf<String?>(null) }
+                var pendingSheetJsonUri by remember { mutableStateOf<Uri?>(null) }
+                var pendingSheetJsonName by remember { mutableStateOf<String?>(null) }
+
+                fun clearPendingSheetPair() {
+                    pendingSheetPngUri = null
+                    pendingSheetPngName = null
+                    pendingSheetJsonUri = null
+                    pendingSheetJsonName = null
+                }
+
+                suspend fun applyCustomIconResult(current: LivePixelPreset, result: CustomIconImportResult) {
+                    when (result) {
+                        is CustomIconImportResult.Success -> {
+                            val imported: ImportedCustomIcon = result.icon
                             val latest = editingPreset?.takeIf { it.id == current.id } ?: current
                             val (spawnX, spawnY) = IconPlacementHelper.nextSpawnPosition(latest.icons)
                             val icon = PixelIconBinding(
-                                label = "Custom",
+                                label = imported.label,
                                 sourceKind = IconSourceKind.CUSTOM_IMAGE,
-                                spriteRef = filename,
+                                spriteRef = imported.spriteFileName,
                                 normX = spawnX,
                                 normY = spawnY,
                                 action = ShortcutAction(ShortcutActionType.OPEN_CAMERA, displayLabel = "Camera"),
@@ -114,7 +126,59 @@ class MainActivity : ComponentActivity() {
                             val next = latest.copy(icons = latest.icons + icon)
                             editingPreset = next
                             app.repository.savePreset(next)
+                            val msg = if (imported.isAnimated) {
+                                "Imported ${imported.label} (${imported.frameCount}f @ ${imported.fps}fps)"
+                            } else {
+                                "Imported ${imported.label}"
+                            }
+                            Toast.makeText(this@MainActivity, msg, Toast.LENGTH_SHORT).show()
                         }
+                        is CustomIconImportResult.Failure -> {
+                            Toast.makeText(this@MainActivity, result.reason, Toast.LENGTH_LONG).show()
+                        }
+                    }
+                }
+
+                // Pick static image (PNG/WebP/JPG) or animated GIF for clickable icon
+                val spritePicker = rememberLauncherForActivityResult(
+                    contract = ActivityResultContracts.OpenDocument(),
+                ) { uri ->
+                    val current = editingPreset ?: return@rememberLauncherForActivityResult
+                    if (uri == null) return@rememberLauncherForActivityResult
+                    scope.launch {
+                        val result = customIconImporter.importImageOrGif(uri, app.repository.presetDirectory(current.id))
+                        applyCustomIconResult(current, result)
+                    }
+                }
+
+                // 2-step sprite sheet picker: PNG + JSON
+                val sheetPngPicker = rememberLauncherForActivityResult(
+                    contract = ActivityResultContracts.OpenDocument(),
+                ) { uri ->
+                    if (uri != null) {
+                        pendingSheetPngUri = uri
+                        pendingSheetPngName = customIconImporter.queryDisplayName(uri) ?: "sprite.png"
+                    }
+                }
+
+                val sheetJsonPicker = rememberLauncherForActivityResult(
+                    contract = ActivityResultContracts.OpenDocument(),
+                ) { uri ->
+                    if (uri != null) {
+                        pendingSheetJsonUri = uri
+                        pendingSheetJsonName = customIconImporter.queryDisplayName(uri) ?: "sprite.json"
+                    }
+                }
+
+                // 1-tap sprite sheet .zip bundle picker
+                val sheetZipPicker = rememberLauncherForActivityResult(
+                    contract = ActivityResultContracts.OpenDocument(),
+                ) { uri ->
+                    val current = editingPreset ?: return@rememberLauncherForActivityResult
+                    if (uri == null) return@rememberLauncherForActivityResult
+                    scope.launch {
+                        val result = customIconImporter.importSpriteSheetZip(uri, app.repository.presetDirectory(current.id))
+                        applyCustomIconResult(current, result)
                     }
                 }
 
@@ -197,6 +261,8 @@ class MainActivity : ComponentActivity() {
                 } else {
                     StudioEditorScreen(
                         preset = activeEdit,
+                        pendingSheetPngName = pendingSheetPngName,
+                        pendingSheetJsonName = pendingSheetJsonName,
                         onPresetChanged = { updated ->
                             editingPreset = updated
                             scope.launch { app.repository.savePreset(updated) }
@@ -257,7 +323,36 @@ class MainActivity : ComponentActivity() {
                             }
                         },
                         onImportCustomSprite = {
-                            spritePicker.launch(arrayOf("image/png", "image/webp", "image/jpeg"))
+                            spritePicker.launch(arrayOf("image/png", "image/webp", "image/jpeg", "image/gif"))
+                        },
+                        onPickSheetPng = {
+                            sheetPngPicker.launch(arrayOf("image/png"))
+                        },
+                        onPickSheetJson = {
+                            sheetJsonPicker.launch(arrayOf("application/json", "text/plain", "application/octet-stream"))
+                        },
+                        onConfirmSheetPair = {
+                            val pngUri = pendingSheetPngUri
+                            val jsonUri = pendingSheetJsonUri
+                            clearPendingSheetPair()
+                            if (pngUri != null && jsonUri != null) {
+                                scope.launch {
+                                    val result = customIconImporter.importSpriteSheetPair(
+                                        pngUri = pngUri,
+                                        jsonUri = jsonUri,
+                                        presetDir = app.repository.presetDirectory(activeEdit.id),
+                                    )
+                                    applyCustomIconResult(activeEdit, result)
+                                }
+                            }
+                        },
+                        onImportSpriteZip = {
+                            sheetZipPicker.launch(
+                                arrayOf("application/zip", "application/x-zip-compressed", "application/octet-stream")
+                            )
+                        },
+                        onDismissIconPicker = {
+                            clearPendingSheetPair()
                         },
                     )
                 }

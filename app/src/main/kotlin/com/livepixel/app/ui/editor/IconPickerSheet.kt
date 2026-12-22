@@ -11,12 +11,15 @@ import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Button
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
+import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Tab
 import androidx.compose.material3.TabRow
@@ -43,10 +46,16 @@ import kotlinx.coroutines.withContext
 @Composable
 fun IconPickerSheet(
     pixelfxIcons: List<CatalogEntry>,
+    pendingSheetPngName: String? = null,
+    pendingSheetJsonName: String? = null,
     onDismiss: () -> Unit,
     onPickPixelFxIcon: (CatalogEntry) -> Unit,
     onPickPixelatedApp: (InstalledAppInfo) -> Unit,
     onImportCustomSprite: () -> Unit,
+    onPickSheetPng: () -> Unit = {},
+    onPickSheetJson: () -> Unit = {},
+    onConfirmSheetPair: () -> Unit = {},
+    onImportSpriteZip: () -> Unit = {},
 ) {
     val context = LocalContext.current
     var selectedTab by remember { mutableIntStateOf(0) }
@@ -201,17 +210,120 @@ fun IconPickerSheet(
                     Column(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .padding(vertical = 24.dp),
-                        horizontalAlignment = Alignment.CenterHorizontally,
-                        verticalArrangement = Arrangement.spacedBy(12.dp),
+                            .heightIn(max = 420.dp)
+                            .verticalScroll(rememberScrollState()),
+                        verticalArrangement = Arrangement.spacedBy(10.dp),
                     ) {
-                        Text(
-                            text = "Import any transparent PNG pixel sprite from your phone storage. Rendered with GL_NEAREST crisp pixel edges.",
-                            style = MaterialTheme.typography.bodyMedium,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        )
-                        Button(onClick = onImportCustomSprite) {
-                            Text("Choose PNG Sprite")
+                        Card(
+                            colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant),
+                            modifier = Modifier.fillMaxWidth(),
+                        ) {
+                            Column(
+                                modifier = Modifier.padding(14.dp),
+                                verticalArrangement = Arrangement.spacedBy(8.dp),
+                            ) {
+                                Text(
+                                    text = "Image or Animated GIF",
+                                    fontWeight = FontWeight.SemiBold,
+                                )
+                                Text(
+                                    text = "Pick a transparent PNG/WebP/JPG or an animated .gif (auto-baked to a crisp GL_NEAREST sprite sheet).",
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                )
+                                Button(
+                                    onClick = onImportCustomSprite,
+                                    modifier = Modifier.fillMaxWidth(),
+                                ) {
+                                    Text("Choose PNG / GIF")
+                                }
+                            }
+                        }
+
+                        Card(
+                            colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant),
+                            modifier = Modifier.fillMaxWidth(),
+                        ) {
+                            Column(
+                                modifier = Modifier.padding(14.dp),
+                                verticalArrangement = Arrangement.spacedBy(8.dp),
+                            ) {
+                                Text(
+                                    text = "Animated Sprite Sheet (PNG + JSON)",
+                                    fontWeight = FontWeight.SemiBold,
+                                )
+                                Text(
+                                    text = "Import a sprite sheet PNG and matching Aseprite/pixelfx JSON directly from your phone.",
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                )
+                                Row(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                ) {
+                                    OutlinedButton(
+                                        onClick = onPickSheetPng,
+                                        modifier = Modifier.weight(1f),
+                                    ) {
+                                        Text(
+                                            text = if (pendingSheetPngName != null) "✓ PNG" else "1. Pick .png",
+                                            maxLines = 1,
+                                        )
+                                    }
+                                    OutlinedButton(
+                                        onClick = onPickSheetJson,
+                                        modifier = Modifier.weight(1f),
+                                    ) {
+                                        Text(
+                                            text = if (pendingSheetJsonName != null) "✓ JSON" else "2. Pick .json",
+                                            maxLines = 1,
+                                        )
+                                    }
+                                }
+                                if (pendingSheetPngName != null || pendingSheetJsonName != null) {
+                                    Text(
+                                        text = buildString {
+                                            append("PNG: ${pendingSheetPngName ?: "not picked"}")
+                                            append("\nJSON: ${pendingSheetJsonName ?: "not picked"}")
+                                        },
+                                        style = MaterialTheme.typography.bodySmall,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    )
+                                }
+                                Button(
+                                    onClick = onConfirmSheetPair,
+                                    enabled = pendingSheetPngName != null && pendingSheetJsonName != null,
+                                    modifier = Modifier.fillMaxWidth(),
+                                ) {
+                                    Text("Import PNG + JSON")
+                                }
+                            }
+                        }
+
+                        Card(
+                            colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant),
+                            modifier = Modifier.fillMaxWidth(),
+                        ) {
+                            Column(
+                                modifier = Modifier.padding(14.dp),
+                                verticalArrangement = Arrangement.spacedBy(8.dp),
+                            ) {
+                                Text(
+                                    text = "One-Tap Sprite Bundle (.zip)",
+                                    fontWeight = FontWeight.SemiBold,
+                                )
+                                Text(
+                                    text = "Import a single .zip file containing both a .png sprite sheet and .json metadata.",
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                )
+                                Button(
+                                    onClick = onImportSpriteZip,
+                                    modifier = Modifier.fillMaxWidth(),
+                                ) {
+                                    Text("Choose Sprite .zip")
+                                }
+                            }
                         }
                     }
                 }

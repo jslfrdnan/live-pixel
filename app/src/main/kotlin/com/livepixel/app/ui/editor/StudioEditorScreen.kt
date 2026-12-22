@@ -81,6 +81,7 @@ import com.livepixel.app.data.ShortcutAction
 import com.livepixel.app.data.ShortcutActionType
 import com.livepixel.app.interactive.IconPlacementHelper
 import com.livepixel.app.interactive.PixelIconController
+import com.livepixel.app.pixelfx.AsepriteSheetParser
 import com.livepixel.app.pixelfx.CatalogEntry
 import com.livepixel.app.pixelfx.InstalledAppInfo
 import com.livepixel.app.render.LivePixelRenderer
@@ -91,12 +92,19 @@ import kotlin.math.roundToInt
 @Composable
 fun StudioEditorScreen(
     preset: LivePixelPreset,
+    pendingSheetPngName: String? = null,
+    pendingSheetJsonName: String? = null,
     onPresetChanged: (LivePixelPreset) -> Unit,
     onSaveAndClose: () -> Unit,
     onImportVideoOrGif: () -> Unit,
     onAddPixelFxIcon: (CatalogEntry) -> Unit,
     onAddPixelatedAppIcon: (InstalledAppInfo) -> Unit,
     onImportCustomSprite: () -> Unit,
+    onPickSheetPng: () -> Unit = {},
+    onPickSheetJson: () -> Unit = {},
+    onConfirmSheetPair: () -> Unit = {},
+    onImportSpriteZip: () -> Unit = {},
+    onDismissIconPicker: () -> Unit = {},
 ) {
     val context = LocalContext.current
     val app = context.applicationContext as LivePixelApp
@@ -159,12 +167,29 @@ fun StudioEditorScreen(
                         else -> null
                     }
                     if (file != null) {
-                        val opts = BitmapFactory.Options().apply { inJustDecodeBounds = true }
-                        BitmapFactory.decodeFile(file.absolutePath, opts)
-                        if (opts.outWidth > 0 && opts.outHeight > 0) {
-                            opts.outHeight.toFloat() / opts.outWidth.toFloat()
+                        val jsonSibling = File(file.parentFile, "${file.nameWithoutExtension}.json")
+                        val fromJson = if (jsonSibling.exists()) {
+                            runCatching {
+                                val parsed = AsepriteSheetParser.parse(jsonSibling.readText())
+                                if (parsed.frameWidth > 0 && parsed.frameHeight > 0) {
+                                    parsed.frameHeight.toFloat() / parsed.frameWidth.toFloat()
+                                } else {
+                                    null
+                                }
+                            }.getOrNull()
                         } else {
-                            1f
+                            null
+                        }
+                        if (fromJson != null) {
+                            fromJson
+                        } else {
+                            val opts = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+                            BitmapFactory.decodeFile(file.absolutePath, opts)
+                            if (opts.outWidth > 0 && opts.outHeight > 0) {
+                                opts.outHeight.toFloat() / opts.outWidth.toFloat()
+                            } else {
+                                1f
+                            }
                         }
                     } else {
                         1f
@@ -548,7 +573,12 @@ fun StudioEditorScreen(
     if (showIconPicker) {
         IconPickerSheet(
             pixelfxIcons = catalog.icons,
-            onDismiss = { showIconPicker = false },
+            pendingSheetPngName = pendingSheetPngName,
+            pendingSheetJsonName = pendingSheetJsonName,
+            onDismiss = {
+                showIconPicker = false
+                onDismissIconPicker()
+            },
             onPickPixelFxIcon = { entry ->
                 showIconPicker = false
                 onAddPixelFxIcon(entry)
@@ -560,6 +590,16 @@ fun StudioEditorScreen(
             onImportCustomSprite = {
                 showIconPicker = false
                 onImportCustomSprite()
+            },
+            onPickSheetPng = onPickSheetPng,
+            onPickSheetJson = onPickSheetJson,
+            onConfirmSheetPair = {
+                showIconPicker = false
+                onConfirmSheetPair()
+            },
+            onImportSpriteZip = {
+                showIconPicker = false
+                onImportSpriteZip()
             },
         )
     }
