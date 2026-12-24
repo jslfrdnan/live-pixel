@@ -251,7 +251,9 @@ fun StudioEditorScreen(
                                     val snapState = IconPlacementHelper.clampAndSnap(hit.normX, hit.normY)
                                     snappedCenterX = snapState.snappedCenterX
                                     snappedCenterY = snapState.snappedCenterY
-                                    iconController.triggerTapVisual(hit)
+                                    if (hit.clickable) {
+                                        iconController.triggerTapVisual(hit)
+                                    }
                                     view.parent?.requestDisallowInterceptTouchEvent(true)
                                 }
                             }
@@ -786,7 +788,7 @@ private fun IconsControlsTab(
         horizontalArrangement = Arrangement.SpaceBetween,
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        Text("Placed Clickable Icons", fontWeight = FontWeight.SemiBold)
+        Text("Placed Icons", fontWeight = FontWeight.SemiBold)
         Button(onClick = onAddIconClick) {
             Icon(Icons.Default.Add, contentDescription = null)
             Spacer(modifier = Modifier.width(4.dp))
@@ -817,16 +819,52 @@ private fun IconsControlsTab(
 
     Row(
         modifier = Modifier.fillMaxWidth(),
+        horizontalArrangement = Arrangement.SpaceBetween,
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Column(modifier = Modifier.weight(1f)) {
+            Text("Clickable")
+            Text(
+                text = "Off = decorative only (no tap action or burst)",
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+        }
+        Switch(
+            checked = selected.clickable,
+            onCheckedChange = { isClickable ->
+                val updated = preset.icons.map { if (it.id == selected.id) it.copy(clickable = isClickable) else it }
+                onPresetChanged(preset.copy(icons = updated))
+            },
+        )
+    }
+
+    Row(
+        modifier = Modifier.fillMaxWidth(),
         horizontalArrangement = Arrangement.spacedBy(8.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        OutlinedButton(
-            onClick = { onEditActionClick(selected.id) },
-            modifier = Modifier.weight(1f),
-        ) {
-            Icon(Icons.Default.TouchApp, contentDescription = null)
-            Spacer(modifier = Modifier.width(6.dp))
-            Text("Tap -> ${selected.action.displayLabel.ifBlank { selected.action.type.name }}")
+        if (selected.clickable) {
+            val actionLabel = if (selected.action.type == ShortcutActionType.NONE) {
+                "None (Visual Only)"
+            } else {
+                selected.action.displayLabel.ifBlank { selected.action.type.name }
+            }
+            OutlinedButton(
+                onClick = { onEditActionClick(selected.id) },
+                modifier = Modifier.weight(1f),
+            ) {
+                Icon(Icons.Default.TouchApp, contentDescription = null)
+                Spacer(modifier = Modifier.width(6.dp))
+                Text("Tap -> $actionLabel")
+            }
+        } else {
+            Text(
+                text = "Decorative sprite (not clickable)",
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                modifier = Modifier.weight(1f),
+            )
         }
         IconButton(
             onClick = {
@@ -892,21 +930,33 @@ private fun IconsControlsTab(
         )
     }
 
-    Text(
-        text = "Tap Burst Effect",
-        style = MaterialTheme.typography.labelMedium,
-        color = MaterialTheme.colorScheme.onSurfaceVariant,
-    )
-    LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-        items(bursts, key = { it.id }) { b ->
-            FilterChip(
-                selected = selected.tapBurstId == b.id,
-                onClick = {
-                    val updated = preset.icons.map { if (it.id == selected.id) it.copy(tapBurstId = b.id) else it }
-                    onPresetChanged(preset.copy(icons = updated))
-                },
-                label = { Text(b.label) },
-            )
+    if (selected.clickable) {
+        Text(
+            text = "Tap Burst Effect",
+            style = MaterialTheme.typography.labelMedium,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+        )
+        LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            item(key = "burst_none") {
+                FilterChip(
+                    selected = selected.tapBurstId.isBlank(),
+                    onClick = {
+                        val updated = preset.icons.map { if (it.id == selected.id) it.copy(tapBurstId = "") else it }
+                        onPresetChanged(preset.copy(icons = updated))
+                    },
+                    label = { Text("None") },
+                )
+            }
+            items(bursts, key = { it.id }) { b ->
+                FilterChip(
+                    selected = selected.tapBurstId == b.id,
+                    onClick = {
+                        val updated = preset.icons.map { if (it.id == selected.id) it.copy(tapBurstId = b.id) else it }
+                        onPresetChanged(preset.copy(icons = updated))
+                    },
+                    label = { Text(b.label) },
+                )
+            }
         }
     }
 }

@@ -80,7 +80,7 @@ fun IconPickerSheet(
                 .padding(horizontal = 16.dp),
         ) {
             Text(
-                text = "Add Clickable Pixel Icon",
+                text = "Add Pixel Icon",
                 style = MaterialTheme.typography.titleLarge,
                 fontWeight = FontWeight.Bold,
                 modifier = Modifier.padding(bottom = 10.dp),
@@ -404,6 +404,20 @@ fun ActionTargetPickerSheet(
                     },
                     modifier = Modifier.weight(1f),
                 ) { Text("Media") }
+            }
+
+            OutlinedButton(
+                onClick = {
+                    onPickSystemAction(
+                        com.livepixel.app.data.ShortcutAction(
+                            type = com.livepixel.app.data.ShortcutActionType.NONE,
+                            displayLabel = "None",
+                        )
+                    )
+                },
+                modifier = Modifier.fillMaxWidth(),
+            ) {
+                Text("None (Visual Only)")
             }
 
             OutlinedTextField(

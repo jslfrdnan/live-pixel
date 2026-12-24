@@ -121,7 +121,8 @@ class MainActivity : ComponentActivity() {
                                 spriteRef = imported.spriteFileName,
                                 normX = spawnX,
                                 normY = spawnY,
-                                action = ShortcutAction(ShortcutActionType.OPEN_CAMERA, displayLabel = "Camera"),
+                                clickable = false,
+                                action = ShortcutAction(ShortcutActionType.NONE, displayLabel = "None"),
                             )
                             val next = latest.copy(icons = latest.icons + icon)
                             editingPreset = next

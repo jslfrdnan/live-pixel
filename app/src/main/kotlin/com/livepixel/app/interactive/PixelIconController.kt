@@ -27,6 +27,7 @@ class PixelIconController {
         viewWidth: Int,
         viewHeight: Int,
         icons: List<PixelIconBinding>,
+        clickableOnly: Boolean = false,
     ): PixelIconBinding? {
         if (viewWidth <= 0 || viewHeight <= 0 || icons.isEmpty()) return null
         val nx = touchX / viewWidth.toFloat()
@@ -35,6 +36,7 @@ class PixelIconController {
 
         // Reverse order so top-most drawn icon wins overlapping taps
         for (icon in icons.asReversed()) {
+            if (clickableOnly && !icon.clickable) continue
             val halfW = (icon.sizeFraction * 0.5f) * 1.25f
             val halfH = halfW * aspect
             if (abs(nx - icon.normX) <= halfW && abs(ny - icon.normY) <= halfH) {

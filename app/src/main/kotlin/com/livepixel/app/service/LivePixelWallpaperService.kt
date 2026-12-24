@@ -9,6 +9,7 @@ import android.view.MotionEvent
 import android.view.SurfaceHolder
 import android.view.ViewConfiguration
 import com.livepixel.app.LivePixelApp
+import com.livepixel.app.data.ShortcutActionType
 import com.livepixel.app.interactive.ActionLauncher
 import com.livepixel.app.interactive.PixelIconController
 import com.livepixel.app.render.LivePixelRenderer
@@ -122,13 +123,16 @@ class LivePixelWallpaperService : WallpaperService() {
                             viewWidth = r.viewportWidth,
                             viewHeight = r.viewportHeight,
                             icons = preset.icons,
+                            clickableOnly = true,
                         )
                         if (hit != null) {
                             iconController.triggerTapVisual(hit)
                             glView?.requestRender()
-                            mainHandler.postDelayed({
-                                ActionLauncher.execute(this@LivePixelWallpaperService, hit.action)
-                            }, 180L)
+                            if (hit.action.type != ShortcutActionType.NONE) {
+                                mainHandler.postDelayed({
+                                    ActionLauncher.execute(this@LivePixelWallpaperService, hit.action)
+                                }, 180L)
+                            }
                         }
                     }
                 }

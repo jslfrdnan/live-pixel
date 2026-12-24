@@ -81,6 +81,7 @@ data class PixelIconBinding(
     val opacity: Float = 1.0f,
     val idleBob: Boolean = true,
     val showLabel: Boolean = false,
+    val clickable: Boolean = true,
     val action: ShortcutAction = ShortcutAction(type = ShortcutActionType.OPEN_CAMERA, displayLabel = "Camera"),
 )
 

@@ -42,6 +42,7 @@ import androidx.core.view.WindowInsetsCompat
 import androidx.core.view.WindowInsetsControllerCompat
 import com.livepixel.app.LivePixelApp
 import com.livepixel.app.data.PixelIconBinding
+import com.livepixel.app.data.ShortcutActionType
 import com.livepixel.app.interactive.ActionLauncher
 import com.livepixel.app.interactive.PixelIconController
 import com.livepixel.app.render.LivePixelRenderer
@@ -173,6 +174,7 @@ class LockScreenActivity : ComponentActivity() {
                         viewWidth = r.viewportWidth,
                         viewHeight = r.viewportHeight,
                         icons = preset.icons,
+                        clickableOnly = true,
                     )
                     if (hit != null) {
                         onPixelIconTapped(hit)
@@ -185,6 +187,7 @@ class LockScreenActivity : ComponentActivity() {
     private fun onPixelIconTapped(icon: PixelIconBinding) {
         iconController.triggerTapVisual(icon)
         glView?.requestRender()
+        if (icon.action.type == ShortcutActionType.NONE) return
 
         mainHandler.postDelayed({
             val km = getSystemService(Context.KEYGUARD_SERVICE) as KeyguardManager
