@@ -97,7 +97,6 @@ fun StudioEditorScreen(
     onPresetChanged: (LivePixelPreset) -> Unit,
     onSaveAndClose: () -> Unit,
     onImportVideoOrGif: () -> Unit,
-    onAddPixelFxIcon: (CatalogEntry) -> Unit,
     onAddPixelatedAppIcon: (InstalledAppInfo) -> Unit,
     onImportCustomSprite: () -> Unit,
     onPickSheetPng: () -> Unit = {},
@@ -574,16 +573,11 @@ fun StudioEditorScreen(
 
     if (showIconPicker) {
         IconPickerSheet(
-            pixelfxIcons = catalog.icons,
             pendingSheetPngName = pendingSheetPngName,
             pendingSheetJsonName = pendingSheetJsonName,
             onDismiss = {
                 showIconPicker = false
                 onDismissIconPicker()
-            },
-            onPickPixelFxIcon = { entry ->
-                showIconPicker = false
-                onAddPixelFxIcon(entry)
             },
             onPickPixelatedApp = { appInfo ->
                 showIconPicker = false
@@ -798,7 +792,7 @@ private fun IconsControlsTab(
 
     if (preset.icons.isEmpty()) {
         Text(
-            text = "No pixel icons yet. Tap 'Add Icon' to place an animated pixelfx sprite or pixelated app icon.",
+            text = "No pixel icons yet. Tap 'Add Icon' to pixelate an installed app or import a custom sprite.",
             style = MaterialTheme.typography.bodySmall,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
         )

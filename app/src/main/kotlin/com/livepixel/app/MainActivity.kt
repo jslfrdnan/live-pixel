@@ -281,20 +281,6 @@ class MainActivity : ComponentActivity() {
                         onImportVideoOrGif = {
                             mediaPicker.launch(arrayOf("video/*", "image/gif"))
                         },
-                        onAddPixelFxIcon = { entry ->
-                            val (spawnX, spawnY) = IconPlacementHelper.nextSpawnPosition(activeEdit.icons)
-                            val newIcon = PixelIconBinding(
-                                label = entry.label,
-                                sourceKind = IconSourceKind.PIXELFX_SPRITE,
-                                spriteRef = entry.id,
-                                normX = spawnX,
-                                normY = spawnY,
-                                action = ShortcutAction(ShortcutActionType.OPEN_CAMERA, displayLabel = "Camera"),
-                            )
-                            val updated = activeEdit.copy(icons = activeEdit.icons + newIcon)
-                            editingPreset = updated
-                            scope.launch { app.repository.savePreset(updated) }
-                        },
                         onAddPixelatedAppIcon = { appInfo ->
                             scope.launch {
                                 val fileName = "app_${appInfo.packageName.replace('.', '_')}.png"

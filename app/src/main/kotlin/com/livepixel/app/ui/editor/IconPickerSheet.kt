@@ -37,7 +37,6 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import com.livepixel.app.pixelfx.AppIconPixelator
-import com.livepixel.app.pixelfx.CatalogEntry
 import com.livepixel.app.pixelfx.InstalledAppInfo
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
@@ -45,11 +44,9 @@ import kotlinx.coroutines.withContext
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun IconPickerSheet(
-    pixelfxIcons: List<CatalogEntry>,
     pendingSheetPngName: String? = null,
     pendingSheetJsonName: String? = null,
     onDismiss: () -> Unit,
-    onPickPixelFxIcon: (CatalogEntry) -> Unit,
     onPickPixelatedApp: (InstalledAppInfo) -> Unit,
     onImportCustomSprite: () -> Unit,
     onPickSheetPng: () -> Unit = {},
@@ -63,7 +60,7 @@ fun IconPickerSheet(
     var installedApps by remember { mutableStateOf<List<InstalledAppInfo>>(emptyList()) }
 
     LaunchedEffect(selectedTab) {
-        if (selectedTab == 1 && installedApps.isEmpty()) {
+        if (selectedTab == 0 && installedApps.isEmpty()) {
             installedApps = withContext(Dispatchers.IO) {
                 AppIconPixelator.queryLaunchableApps(context)
             }
@@ -87,70 +84,14 @@ fun IconPickerSheet(
             )
 
             TabRow(selectedTabIndex = selectedTab) {
-                Tab(selected = selectedTab == 0, onClick = { selectedTab = 0 }, text = { Text("pixelfx") })
-                Tab(selected = selectedTab == 1, onClick = { selectedTab = 1 }, text = { Text("Pixelate App") })
-                Tab(selected = selectedTab == 2, onClick = { selectedTab = 2 }, text = { Text("Custom") })
+                Tab(selected = selectedTab == 0, onClick = { selectedTab = 0 }, text = { Text("Pixelate App") })
+                Tab(selected = selectedTab == 1, onClick = { selectedTab = 1 }, text = { Text("Custom") })
             }
 
             Spacer(modifier = Modifier.height(12.dp))
 
             when (selectedTab) {
                 0 -> {
-                    if (pixelfxIcons.isEmpty()) {
-                        Column(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .padding(vertical = 24.dp),
-                            horizontalAlignment = Alignment.CenterHorizontally,
-                        ) {
-                            Text(
-                                text = "No bundled pixelfx icons in this build. Use Pixelate App or Custom PNG.",
-                                style = MaterialTheme.typography.bodyMedium,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            )
-                        }
-                    } else {
-                        LazyColumn(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .heightIn(max = 380.dp),
-                            verticalArrangement = Arrangement.spacedBy(8.dp),
-                        ) {
-                            items(pixelfxIcons, key = { it.id }) { item ->
-                                Card(
-                                    colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant),
-                                    modifier = Modifier
-                                        .fillMaxWidth()
-                                        .clickable { onPickPixelFxIcon(item) },
-                                ) {
-                                    Row(
-                                        modifier = Modifier
-                                            .fillMaxWidth()
-                                            .padding(14.dp),
-                                        horizontalArrangement = Arrangement.SpaceBetween,
-                                        verticalAlignment = Alignment.CenterVertically,
-                                    ) {
-                                        Column {
-                                            Text(text = item.label, fontWeight = FontWeight.SemiBold)
-                                            Text(
-                                                text = "${item.id} • ${item.frameCount}f @ ${item.fps}fps",
-                                                style = MaterialTheme.typography.bodySmall,
-                                                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                            )
-                                        }
-                                        Text(
-                                            text = "ADD",
-                                            color = MaterialTheme.colorScheme.primary,
-                                            fontWeight = FontWeight.Bold,
-                                        )
-                                    }
-                                }
-                            }
-                        }
-                    }
-                }
-
-                1 -> {
                     OutlinedTextField(
                         value = searchQuery,
                         onValueChange = { searchQuery = it },
@@ -206,7 +147,7 @@ fun IconPickerSheet(
                     }
                 }
 
-                2 -> {
+                1 -> {
                     Column(
                         modifier = Modifier
                             .fillMaxWidth()
