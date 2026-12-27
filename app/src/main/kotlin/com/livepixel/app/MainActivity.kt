@@ -15,16 +15,25 @@ import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.compose.setContent
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.core.content.ContextCompat
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Row
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.Button
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.unit.dp
 import com.livepixel.app.data.IconSourceKind
 import com.livepixel.app.data.LivePixelPreset
 import com.livepixel.app.data.MediaKind
 import com.livepixel.app.data.PixelIconBinding
+import com.livepixel.app.data.SceneEditSession
 import com.livepixel.app.data.ShortcutAction
 import com.livepixel.app.data.ShortcutActionType
 import com.livepixel.app.interactive.IconPlacementHelper
@@ -56,9 +65,17 @@ class MainActivity : ComponentActivity() {
                 val presets by app.repository.presets.collectAsState()
                 val settings by app.repository.settings.collectAsState()
 
-                var editingPreset by remember { mutableStateOf<LivePixelPreset?>(null) }
+                var editSession by remember { mutableStateOf<SceneEditSession?>(null) }
+                var showSaveConfirmDialog by remember { mutableStateOf(false) }
                 var pendingExportPreset by remember { mutableStateOf<LivePixelPreset?>(null) }
                 var showLockScreenSheet by remember { mutableStateOf(false) }
+
+                fun updateDraft(presetId: String, updated: LivePixelPreset, addedFiles: Collection<String> = emptyList()) {
+                    val current = editSession ?: return
+                    if (current.draftPreset.id == presetId) {
+                        editSession = current.withDraft(updated, addedFiles)
+                    }
+                }
 
                 val notificationPermissionLauncher = rememberLauncherForActivityResult(
                     contract = ActivityResultContracts.RequestPermission(),
@@ -71,7 +88,7 @@ class MainActivity : ComponentActivity() {
                 val mediaPicker = rememberLauncherForActivityResult(
                     contract = ActivityResultContracts.OpenDocument(),
                 ) { uri ->
-                    val current = editingPreset ?: return@rememberLauncherForActivityResult
+                    val current = editSession?.draftPreset ?: return@rememberLauncherForActivityResult
                     if (uri == null) return@rememberLauncherForActivityResult
                     scope.launch {
                         val copied = app.repository.copyUriToPresetDir(current.id, uri, prefix = "bg")
@@ -79,16 +96,16 @@ class MainActivity : ComponentActivity() {
                             val (filename, mime) = copied
                             val isGif = filename.endsWith(".gif", ignoreCase = true) ||
                                 mime?.contains("gif", ignoreCase = true) == true
-                            val next = current.copy(
-                                media = current.media.copy(
+                            val latest = editSession?.draftPreset?.takeIf { it.id == current.id } ?: current
+                            val next = latest.copy(
+                                media = latest.media.copy(
                                     kind = if (isGif) MediaKind.GIF else MediaKind.VIDEO,
                                     sourceRef = filename,
                                     trimStartMs = 0L,
                                     trimEndMs = -1L,
                                 )
                             )
-                            editingPreset = next
-                            app.repository.savePreset(next)
+                            updateDraft(latest.id, next, listOf(filename))
                         } else {
                             Toast.makeText(this@MainActivity, "Failed to import media", Toast.LENGTH_SHORT).show()
                         }
@@ -109,11 +126,63 @@ class MainActivity : ComponentActivity() {
                     pendingSheetJsonName = null
                 }
 
-                suspend fun applyCustomIconResult(current: LivePixelPreset, result: CustomIconImportResult) {
+                fun saveAndCloseSession(session: SceneEditSession, showToast: Boolean = true) {
+                    showSaveConfirmDialog = false
+                    editSession = null
+                    clearPendingSheetPair()
+                    scope.launch {
+                        app.repository.savePreset(session.draftPreset)
+                        app.repository.setActivePreset(session.draftPreset.id)
+                        if (showToast) {
+                            Toast.makeText(this@MainActivity, "Scene saved", Toast.LENGTH_SHORT).show()
+                        }
+                    }
+                }
+
+                fun discardAndCloseSession(session: SceneEditSession) {
+                    showSaveConfirmDialog = false
+                    editSession = null
+                    clearPendingSheetPair()
+                    scope.launch(Dispatchers.IO) {
+                        val dir = app.repository.presetDirectory(session.originalPreset.id)
+                        if (session.isNewScene) {
+                            dir.deleteRecursively()
+                        } else {
+                            for (fileName in session.orphanFilesToDeleteOnDiscard()) {
+                                val file = File(dir, fileName)
+                                if (file.exists()) file.delete()
+                            }
+                        }
+                    }
+                }
+
+                fun handleRequestBack() {
+                    val session = editSession ?: return
+                    if (session.hasUnsavedChanges) {
+                        showSaveConfirmDialog = true
+                    } else {
+                        discardAndCloseSession(session)
+                    }
+                }
+
+                fun handleRequestDone() {
+                    val session = editSession ?: return
+                    when {
+                        session.hasUnsavedChanges -> showSaveConfirmDialog = true
+                        session.isNewScene -> saveAndCloseSession(session, showToast = true)
+                        else -> {
+                            showSaveConfirmDialog = false
+                            editSession = null
+                            clearPendingSheetPair()
+                        }
+                    }
+                }
+
+                fun applyCustomIconResult(current: LivePixelPreset, result: CustomIconImportResult) {
                     when (result) {
                         is CustomIconImportResult.Success -> {
                             val imported: ImportedCustomIcon = result.icon
-                            val latest = editingPreset?.takeIf { it.id == current.id } ?: current
+                            val latest = editSession?.draftPreset?.takeIf { it.id == current.id } ?: current
                             val (spawnX, spawnY) = IconPlacementHelper.nextSpawnPosition(latest.icons)
                             val icon = PixelIconBinding(
                                 label = imported.label,
@@ -124,9 +193,15 @@ class MainActivity : ComponentActivity() {
                                 clickable = false,
                                 action = ShortcutAction(ShortcutActionType.NONE, displayLabel = "None"),
                             )
+                            val addedFiles = buildList {
+                                add(imported.spriteFileName)
+                                if (imported.isAnimated) {
+                                    val dot = imported.spriteFileName.lastIndexOf('.')
+                                    if (dot > 0) add("${imported.spriteFileName.substring(0, dot)}.json")
+                                }
+                            }
                             val next = latest.copy(icons = latest.icons + icon)
-                            editingPreset = next
-                            app.repository.savePreset(next)
+                            updateDraft(latest.id, next, addedFiles)
                             val msg = if (imported.isAnimated) {
                                 "Imported ${imported.label} (${imported.frameCount}f @ ${imported.fps}fps)"
                             } else {
@@ -144,7 +219,7 @@ class MainActivity : ComponentActivity() {
                 val spritePicker = rememberLauncherForActivityResult(
                     contract = ActivityResultContracts.OpenDocument(),
                 ) { uri ->
-                    val current = editingPreset ?: return@rememberLauncherForActivityResult
+                    val current = editSession?.draftPreset ?: return@rememberLauncherForActivityResult
                     if (uri == null) return@rememberLauncherForActivityResult
                     scope.launch {
                         val result = customIconImporter.importImageOrGif(uri, app.repository.presetDirectory(current.id))
@@ -175,7 +250,7 @@ class MainActivity : ComponentActivity() {
                 val sheetZipPicker = rememberLauncherForActivityResult(
                     contract = ActivityResultContracts.OpenDocument(),
                 ) { uri ->
-                    val current = editingPreset ?: return@rememberLauncherForActivityResult
+                    val current = editSession?.draftPreset ?: return@rememberLauncherForActivityResult
                     if (uri == null) return@rememberLauncherForActivityResult
                     scope.launch {
                         val result = customIconImporter.importSpriteSheetZip(uri, app.repository.presetDirectory(current.id))
@@ -209,18 +284,11 @@ class MainActivity : ComponentActivity() {
                     }
                 }
 
-                val activeEdit = editingPreset
-                BackHandler(enabled = activeEdit != null) {
-                    val finalPreset = editingPreset
-                    editingPreset = null
-                    if (finalPreset != null) {
-                        scope.launch {
-                            app.repository.savePreset(finalPreset)
-                            app.repository.setActivePreset(finalPreset.id)
-                        }
-                    }
+                val activeSession = editSession
+                BackHandler(enabled = activeSession != null) {
+                    handleRequestBack()
                 }
-                if (activeEdit == null) {
+                if (activeSession == null) {
                     GalleryScreen(
                         presets = presets,
                         settings = settings,
@@ -230,13 +298,18 @@ class MainActivity : ComponentActivity() {
                                 name = "Custom Pixel Scene",
                                 isBuiltIn = false,
                             )
-                            scope.launch {
-                                app.repository.savePreset(fresh)
-                                editingPreset = fresh
-                            }
+                            editSession = SceneEditSession(
+                                originalPreset = fresh,
+                                draftPreset = fresh,
+                                isNewScene = true,
+                            )
                         },
                         onEditPreset = { preset ->
-                            editingPreset = preset
+                            editSession = SceneEditSession(
+                                originalPreset = preset,
+                                draftPreset = preset,
+                                isNewScene = false,
+                            )
                         },
                         onActivateAndApplyWallpaper = { preset ->
                             scope.launch {
@@ -260,24 +333,17 @@ class MainActivity : ComponentActivity() {
                         },
                     )
                 } else {
+                    val activeEdit = activeSession.draftPreset
                     StudioEditorScreen(
                         preset = activeEdit,
+                        hasUnsavedChanges = activeSession.hasUnsavedChanges,
                         pendingSheetPngName = pendingSheetPngName,
                         pendingSheetJsonName = pendingSheetJsonName,
                         onPresetChanged = { updated ->
-                            editingPreset = updated
-                            scope.launch { app.repository.savePreset(updated) }
+                            updateDraft(activeEdit.id, updated)
                         },
-                        onSaveAndClose = {
-                            val finalPreset = editingPreset
-                            editingPreset = null
-                            if (finalPreset != null) {
-                                scope.launch {
-                                    app.repository.savePreset(finalPreset)
-                                    app.repository.setActivePreset(finalPreset.id)
-                                }
-                            }
-                        },
+                        onRequestBack = { handleRequestBack() },
+                        onRequestDone = { handleRequestDone() },
                         onImportVideoOrGif = {
                             mediaPicker.launch(arrayOf("video/*", "image/gif"))
                         },
@@ -289,7 +355,7 @@ class MainActivity : ComponentActivity() {
                                     AppIconPixelator.exportPixelatedAppIcon(this@MainActivity, appInfo.packageName, dest)
                                 }
                                 if (created != null) {
-                                    val latest = editingPreset?.takeIf { it.id == activeEdit.id } ?: activeEdit
+                                    val latest = editSession?.draftPreset?.takeIf { it.id == activeEdit.id } ?: activeEdit
                                     val (spawnX, spawnY) = IconPlacementHelper.nextSpawnPosition(latest.icons)
                                     val newIcon = PixelIconBinding(
                                         label = appInfo.label,
@@ -304,8 +370,7 @@ class MainActivity : ComponentActivity() {
                                         ),
                                     )
                                     val updated = latest.copy(icons = latest.icons + newIcon)
-                                    editingPreset = updated
-                                    app.repository.savePreset(updated)
+                                    updateDraft(latest.id, updated, listOf(fileName))
                                 }
                             }
                         },
@@ -340,6 +405,32 @@ class MainActivity : ComponentActivity() {
                         },
                         onDismissIconPicker = {
                             clearPendingSheetPair()
+                        },
+                    )
+                }
+
+                val pendingSession = editSession
+                if (showSaveConfirmDialog && pendingSession != null) {
+                    AlertDialog(
+                        onDismissRequest = { showSaveConfirmDialog = false },
+                        title = { Text("Save changes?") },
+                        text = {
+                            Text("You made edits to \"${pendingSession.draftPreset.name}\". Do you want to save and apply them to this scene?")
+                        },
+                        confirmButton = {
+                            Button(onClick = { saveAndCloseSession(pendingSession, showToast = true) }) {
+                                Text("Save")
+                            }
+                        },
+                        dismissButton = {
+                            Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                                TextButton(onClick = { discardAndCloseSession(pendingSession) }) {
+                                    Text("Discard", color = MaterialTheme.colorScheme.error)
+                                }
+                                TextButton(onClick = { showSaveConfirmDialog = false }) {
+                                    Text("Cancel")
+                                }
+                            }
                         },
                     )
                 }

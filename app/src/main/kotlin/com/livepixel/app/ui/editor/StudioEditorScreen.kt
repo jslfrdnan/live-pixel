@@ -92,10 +92,12 @@ import kotlin.math.roundToInt
 @Composable
 fun StudioEditorScreen(
     preset: LivePixelPreset,
+    hasUnsavedChanges: Boolean = false,
     pendingSheetPngName: String? = null,
     pendingSheetJsonName: String? = null,
     onPresetChanged: (LivePixelPreset) -> Unit,
-    onSaveAndClose: () -> Unit,
+    onRequestBack: () -> Unit,
+    onRequestDone: () -> Unit,
     onImportVideoOrGif: () -> Unit,
     onAddPixelatedAppIcon: (InstalledAppInfo) -> Unit,
     onImportCustomSprite: () -> Unit,
@@ -411,7 +413,7 @@ fun StudioEditorScreen(
                 horizontalArrangement = Arrangement.SpaceBetween,
                 verticalAlignment = Alignment.CenterVertically,
             ) {
-                IconButton(onClick = onSaveAndClose) {
+                IconButton(onClick = onRequestBack) {
                     Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "Back", tint = Color.White)
                 }
                 Column(horizontalAlignment = Alignment.CenterHorizontally) {
@@ -420,17 +422,18 @@ fun StudioEditorScreen(
                         color = Color.White,
                         fontWeight = FontWeight.Bold,
                     )
+                    val hint = if (isDockExpanded) {
+                        "Drag icons on preview • Tap preview to hide menu"
+                    } else {
+                        "Drag pixel icons anywhere on screen"
+                    }
                     Text(
-                        text = if (isDockExpanded) {
-                            "Drag icons on preview • Tap preview to hide menu"
-                        } else {
-                            "Drag pixel icons anywhere on screen"
-                        },
+                        text = if (hasUnsavedChanges) "Unsaved changes • $hint" else hint,
                         style = MaterialTheme.typography.labelSmall,
-                        color = Color.White.copy(alpha = 0.72f),
+                        color = if (hasUnsavedChanges) Color(0xFFFDE68A) else Color.White.copy(alpha = 0.72f),
                     )
                 }
-                IconButton(onClick = onSaveAndClose) {
+                IconButton(onClick = onRequestDone) {
                     Icon(Icons.Default.Check, contentDescription = "Done", tint = MaterialTheme.colorScheme.primary)
                 }
             }
